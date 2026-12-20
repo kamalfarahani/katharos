@@ -104,7 +104,16 @@ class IO(Monad["IO[Any]", A_co]):
         Returns:
             A new IO action with the result of applying the function.
         """
-        return self >> IO(wrapped_funcs.value(self.value))  # type: ignore
+        wrapped_funcs = cast(IO[Callable[[A_co], B]], wrapped_funcs)
+        f = wrapped_funcs.value
+        x = self.value
+        y = f(x)
+        effects = wrapped_funcs.io_func >> self.io_func
+
+        return IO(
+            value=y,
+            io_func=effects,
+        )
 
     def bind[B](
         self,
