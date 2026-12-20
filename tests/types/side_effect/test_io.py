@@ -1,7 +1,9 @@
 from collections.abc import Callable
 
+import pytest
+
 from katharos.functools import F
-from katharos.types.side_effect import IO
+from katharos.types.side_effect import IO, FunctionWithSideEffect
 
 
 class TestFunctorLaws:
@@ -135,6 +137,69 @@ class TestApplicativeLaws:
 
         assert isinstance(result, IO)
         assert result.value == 42
+
+
+class TestApplicativeEffects:
+    @pytest.mark.parametrize("use_operator", [False, True], ids=["ap", "pow"])
+    def test_function_effect_runs_first_on_each_execution(self, use_operator):
+        events = []
+        value = IO(21, FunctionWithSideEffect(lambda: events.append("value")))
+        func = IO(
+            lambda x: x * 2, FunctionWithSideEffect(lambda: events.append("func"))
+        )
+
+        result = value**func if use_operator else value.ap(func)
+
+        assert result.value == 42
+        assert events == []
+        result.execute()
+        assert events == ["func", "value"]
+        result.execute()
+        assert events == ["func", "value", "func", "value"]
+
+    def test_ap_stops_on_first_effect_failure(self):
+        events = []
+        error = RuntimeError("function effect failed")
+
+        def fail():
+            raise error
+
+        value = IO(21, FunctionWithSideEffect(lambda: events.append("value")))
+        result = value.ap(IO(lambda x: x * 2, FunctionWithSideEffect(fail)))
+
+        with pytest.raises(RuntimeError) as caught:
+            result.execute()
+        assert caught.value is error
+        assert events == []
+
+    def test_lift_a2_preserves_effect_order(self):
+        events = []
+        first = IO(1, FunctionWithSideEffect(lambda: events.append(1)))
+        second = IO(2, FunctionWithSideEffect(lambda: events.append(2)))
+
+        result = F.lift_a2(lambda x, y: x + y, first, second)
+
+        assert result.value == 3
+        assert events == []
+        result.execute()
+        assert events == [1, 2]
+        result.execute()
+        assert events == [1, 2, 1, 2]
+
+    def test_lift_a3_preserves_effect_order(self):
+        events = []
+        first = IO(1, FunctionWithSideEffect(lambda: events.append(1)))
+        second = IO(2, FunctionWithSideEffect(lambda: events.append(2)))
+        third = IO(3, FunctionWithSideEffect(lambda: events.append(3)))
+
+        result = F.lift_a3(lambda x, y, z: x + y + z, first, second, third)
+
+        assert result.value == 6
+        assert events == []
+        result.execute()
+        assert events == [1, 2, 3]
+        result.execute()
+        assert events == [1, 2, 3, 1, 2, 3]
 
 
 class TestMonadLaws:
